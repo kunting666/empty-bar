@@ -114,6 +114,25 @@ func runSelfTests() {
     precondition(visibleTarget.map {
         SectionClassifier.classify(itemMidX: $0.x, separators: separators) == .visible
     } == true)
+    let targetedSource = EventTarget(
+        windowID: 8,
+        ownerPID: 10,
+        frame: CGRect(x: 718, y: 0, width: 34, height: 33)
+    )
+    let visibleMovePlan = MenuBarEventRouter.targetedMovePlan(
+        source: targetedSource,
+        section: .visible,
+        targets: mainDisplayTargets!
+    )
+    precondition(visibleMovePlan?.sourceWindowID == 8)
+    precondition(visibleMovePlan?.destinationWindowID == 7)
+    precondition(visibleMovePlan?.targetPID == 10)
+    precondition(visibleMovePlan?.destinationPoint == CGPoint(x: 769, y: 16.5))
+    precondition(MenuBarEventRouter.targetedMovePlan(
+        source: targetedSource,
+        section: .system,
+        targets: mainDisplayTargets!
+    ) == nil)
     precondition(MenuBarEventRouter.commandDragStepCount(distance: 0) == 10)
     precondition(MenuBarEventRouter.commandDragStepCount(distance: 1_000) == 14)
     let systemWindowRecords = [
@@ -213,7 +232,7 @@ func runSelfTests() {
     precondition(mainWindow.level == .normal)
     precondition(!mainWindow.collectionBehavior.contains(.canJoinAllSpaces))
     precondition(!mainWindow.collectionBehavior.contains(.fullScreenAuxiliary))
-    print("MenuBarManager self-tests passed (63/63)")
+    print("MenuBarManager self-tests passed (68/68)")
 }
 
 private func makeTestIconImage(color: NSColor?) -> CGImage {

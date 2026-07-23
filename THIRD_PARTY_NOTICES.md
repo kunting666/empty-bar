@@ -2,8 +2,8 @@
 
 ## SaneBar
 
-Portions of the menu bar drag sequencing and target-selection logic are
-adapted from SaneBar.
+Portions of the menu bar drag sequencing, target-selection logic, and
+WindowServer-targeted movement research are adapted from SaneBar.
 
 Copyright (c) 2025-2026 SaneApps (hi@saneapps.com)
 
