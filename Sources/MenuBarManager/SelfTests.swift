@@ -129,7 +129,7 @@ func runSelfTests() {
         AccessibilityMenuBarItemDescriptor(identifier: "com.apple.menuextra.controlcenter", label: "控制中心", frame: CGRect(x: 3_247, y: -530, width: 26, height: 22)),
         AccessibilityMenuBarItemDescriptor(identifier: "com.apple.menuextra.clock", label: "时钟", frame: CGRect(x: 3_289, y: -530, width: 134.5, height: 22)),
     ]
-    let matchedSystemDescriptors = MenuBarInventoryService.matchSystemMenuExtras(
+    let matchedSystemDescriptors = MenuBarInventoryService.matchMenuBarDescriptors(
         records: systemWindowRecords,
         descriptors: systemDescriptors,
         controlCenterOwnerPIDs: [10]
@@ -139,6 +139,38 @@ func runSelfTests() {
     precondition(matchedSystemDescriptors[22]?.identifier == "com.apple.menuextra.controlcenter")
     precondition(matchedSystemDescriptors[23]?.identifier == "com.apple.menuextra.clock")
     precondition(matchedSystemDescriptors[24] == nil)
+    let proxiedApplicationRecords = [
+        WindowRecord(id: 30, ownerPID: 10, ownerName: "控制中心", title: "Item-0", frame: CGRect(x: 1_161, y: 0, width: 34, height: 33), isOnScreen: true),
+        WindowRecord(id: 31, ownerPID: 10, ownerName: "控制中心", title: "Item-0", frame: CGRect(x: 1_237, y: 0, width: 46, height: 33), isOnScreen: true),
+        WindowRecord(id: 32, ownerPID: 10, ownerName: "控制中心", title: "Item-0", frame: CGRect(x: -4_230, y: 0, width: 47, height: 33), isOnScreen: true),
+        WindowRecord(id: 33, ownerPID: 10, ownerName: "控制中心", title: "Item-0", frame: CGRect(x: 900, y: 0, width: 34, height: 33), isOnScreen: true),
+    ]
+    let applicationDescriptors = [
+        AccessibilityMenuBarItemDescriptor(identifier: "com.openai.codex", label: nil, frame: CGRect(x: 1_160, y: 4.5, width: 36, height: 24)),
+        AccessibilityMenuBarItemDescriptor(identifier: "com.electron.lark.helper", label: nil, frame: CGRect(x: 1_236, y: 4.5, width: 48, height: 24)),
+        AccessibilityMenuBarItemDescriptor(identifier: "com.runningwithcrayons.Alfred", label: nil, frame: CGRect(x: -4_223, y: 4.5, width: 33, height: 24)),
+    ]
+    let matchedApplicationDescriptors = MenuBarInventoryService.matchMenuBarDescriptors(
+        records: proxiedApplicationRecords,
+        descriptors: applicationDescriptors,
+        controlCenterOwnerPIDs: [10]
+    )
+    precondition(matchedApplicationDescriptors[30]?.identifier == "com.openai.codex")
+    precondition(matchedApplicationDescriptors[31]?.identifier == "com.electron.lark.helper")
+    precondition(matchedApplicationDescriptors[32]?.identifier == "com.runningwithcrayons.Alfred")
+    precondition(matchedApplicationDescriptors[33] == nil)
+    precondition(MenuBarInventoryService.resolvedStableTitle(
+        reportedTitle: "",
+        runningBundleIdentifier: "com.apple.controlcenter",
+        matchedIdentifier: nil,
+        isControlCenterProxy: true
+    ).isEmpty)
+    precondition(MenuBarInventoryService.resolvedStableTitle(
+        reportedTitle: "",
+        runningBundleIdentifier: "com.example.MenuApp",
+        matchedIdentifier: nil,
+        isControlCenterProxy: false
+    ) == "com.example.MenuApp")
     precondition(AppModel.canChangeVisibility(stableIdentifier: "com.apple.menuextra.wifi"))
     precondition(!AppModel.canChangeVisibility(stableIdentifier: "com.apple.menuextra.controlcenter"))
     precondition(AppModel.isMenuExtraIdentifier("com.apple.menuextra.wifi"))
@@ -181,7 +213,7 @@ func runSelfTests() {
     precondition(mainWindow.level == .normal)
     precondition(!mainWindow.collectionBehavior.contains(.canJoinAllSpaces))
     precondition(!mainWindow.collectionBehavior.contains(.fullScreenAuxiliary))
-    print("MenuBarManager self-tests passed (57/57)")
+    print("MenuBarManager self-tests passed (63/63)")
 }
 
 private func makeTestIconImage(color: NSColor?) -> CGImage {
