@@ -23,8 +23,8 @@ final class MenuBarInventoryService {
 
     func scan(separators: SeparatorFrames) -> [ManagedMenuBarItem] {
         let canonical = bridge.canonicalStatusWindows()
-        let systemDescriptors = AccessibilityMenuBarResolver.itemDescriptors(
-            bundleIdentifier: Self.controlCenterBundleIdentifier
+        let menuBarDescriptors = AccessibilityMenuBarResolver.runningItemDescriptors(
+            excludingBundleIdentifier: ownBundleIdentifier
         )
         let controlCenterOwnerPIDs = Set(
             NSRunningApplication.runningApplications(
@@ -32,9 +32,9 @@ final class MenuBarInventoryService {
             )
             .map(\.processIdentifier)
         )
-        let matchedSystemDescriptors = Self.matchSystemMenuExtras(
+        let matchedDescriptors = Self.matchMenuBarDescriptors(
             records: canonical,
-            descriptors: systemDescriptors,
+            descriptors: menuBarDescriptors,
             controlCenterOwnerPIDs: controlCenterOwnerPIDs
         )
         let canonicalSeparators = bridge
@@ -47,11 +47,13 @@ final class MenuBarInventoryService {
         for (index, canonicalWindow) in canonical.enumerated() {
             let reportedTitle = preferredTitle(canonical: canonicalWindow, active: canonicalWindow)
             let runningApplication = resolvedApplication(for: canonicalWindow)
-            let matchedSystemDescriptor = matchedSystemDescriptors[canonicalWindow.id]
-            let stableTitle = matchedSystemDescriptor?.identifier
-                ?? (reportedTitle.contains(".")
-                    ? reportedTitle
-                    : (runningApplication?.bundleIdentifier ?? reportedTitle))
+            let matchedDescriptor = matchedDescriptors[canonicalWindow.id]
+            let stableTitle = Self.resolvedStableTitle(
+                reportedTitle: reportedTitle,
+                runningBundleIdentifier: runningApplication?.bundleIdentifier,
+                matchedIdentifier: matchedDescriptor?.identifier,
+                isControlCenterProxy: controlCenterOwnerPIDs.contains(canonicalWindow.ownerPID)
+            )
             guard
                 stableTitle != ownBundleIdentifier,
                 !stableTitle.hasPrefix("MenuBarManager.")
@@ -67,7 +69,7 @@ final class MenuBarInventoryService {
                 for: stableTitle,
                 fallback: canonicalWindow.ownerName,
                 runningApplication: runningApplication,
-                systemLabel: matchedSystemDescriptor?.label
+                systemLabel: matchedDescriptor?.label
             )
             let displayName = stableTitle.isEmpty
                 ? "系统菜单项 \(index + 1)"
@@ -100,7 +102,7 @@ final class MenuBarInventoryService {
         }
     }
 
-    static func matchSystemMenuExtras(
+    static func matchMenuBarDescriptors(
         records: [WindowRecord],
         descriptors: [AccessibilityMenuBarItemDescriptor],
         controlCenterOwnerPIDs: Set<pid_t>
@@ -123,31 +125,59 @@ final class MenuBarInventoryService {
             result[record.id] = remainingDescriptors.remove(at: descriptorIndex)
         }
 
-        let untitledRecords = records
-            .filter { record in
-                let title = record.title ?? ""
-                return title.isEmpty
-                    && controlCenterOwnerPIDs.contains(record.ownerPID)
-                    && result[record.id] == nil
-            }
+        let unmatchedRecords = records
+            .filter { result[$0.id] == nil }
             .sorted { $0.frame.minX < $1.frame.minX }
-        remainingDescriptors.sort { $0.frame.minX < $1.frame.minX }
-
-        for record in untitledRecords {
+        for record in unmatchedRecords {
             guard
                 let descriptorIndex = remainingDescriptors.indices.min(by: { lhs, rhs in
-                    systemWidthScore(
-                        windowWidth: record.frame.width,
-                        descriptorWidth: remainingDescriptors[lhs].frame.width
-                    ) < systemWidthScore(
-                        windowWidth: record.frame.width,
-                        descriptorWidth: remainingDescriptors[rhs].frame.width
+                    menuBarDescriptorScore(
+                        record: record,
+                        descriptor: remainingDescriptors[lhs]
+                    ) < menuBarDescriptorScore(
+                        record: record,
+                        descriptor: remainingDescriptors[rhs]
                     )
                 })
             else {
                 continue
             }
             let descriptor = remainingDescriptors[descriptorIndex]
+            guard menuBarDescriptorScore(record: record, descriptor: descriptor) <= 4 else {
+                continue
+            }
+            result[record.id] = descriptor
+            remainingDescriptors.remove(at: descriptorIndex)
+        }
+
+        let unmatchedProxyRecords = records
+            .filter { record in
+                let title = record.title ?? ""
+                return (title.isEmpty || title.hasPrefix("Item-"))
+                    && controlCenterOwnerPIDs.contains(record.ownerPID)
+                    && result[record.id] == nil
+            }
+            .sorted { $0.frame.minX < $1.frame.minX }
+        var remainingSystemDescriptors = remainingDescriptors.filter {
+            $0.identifier.hasPrefix("com.apple.menuextra.")
+        }
+        remainingSystemDescriptors.sort { $0.frame.minX < $1.frame.minX }
+
+        for record in unmatchedProxyRecords {
+            guard
+                let descriptorIndex = remainingSystemDescriptors.indices.min(by: { lhs, rhs in
+                    systemWidthScore(
+                        windowWidth: record.frame.width,
+                        descriptorWidth: remainingSystemDescriptors[lhs].frame.width
+                    ) < systemWidthScore(
+                        windowWidth: record.frame.width,
+                        descriptorWidth: remainingSystemDescriptors[rhs].frame.width
+                    )
+                })
+            else {
+                continue
+            }
+            let descriptor = remainingSystemDescriptors[descriptorIndex]
             guard systemWidthScore(
                 windowWidth: record.frame.width,
                 descriptorWidth: descriptor.frame.width
@@ -155,10 +185,38 @@ final class MenuBarInventoryService {
                 continue
             }
             result[record.id] = descriptor
-            remainingDescriptors.remove(at: descriptorIndex)
+            remainingSystemDescriptors.remove(at: descriptorIndex)
         }
 
         return result
+    }
+
+    static func resolvedStableTitle(
+        reportedTitle: String,
+        runningBundleIdentifier: String?,
+        matchedIdentifier: String?,
+        isControlCenterProxy: Bool
+    ) -> String {
+        if let matchedIdentifier, !matchedIdentifier.isEmpty {
+            return matchedIdentifier
+        }
+        if reportedTitle.contains(".") {
+            return reportedTitle
+        }
+        if !isControlCenterProxy,
+           let runningBundleIdentifier,
+           !runningBundleIdentifier.isEmpty {
+            return runningBundleIdentifier
+        }
+        return reportedTitle
+    }
+
+    private static func menuBarDescriptorScore(
+        record: WindowRecord,
+        descriptor: AccessibilityMenuBarItemDescriptor
+    ) -> CGFloat {
+        abs(record.frame.midX - descriptor.frame.midX)
+            + abs(record.frame.midY - descriptor.frame.midY)
     }
 
     private static func systemWidthScore(

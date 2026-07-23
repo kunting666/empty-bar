@@ -19,6 +19,13 @@ struct AccessibilityMenuBarItemDescriptor {
 /// AccessibilityMenuExtraService (MIT License, Copyright 2025-2026 SaneApps).
 enum AccessibilityMenuBarResolver {
     private static let controlCenterBundleIdentifier = "com.apple.controlcenter"
+    private static let inspectableAppleMenuExtraProcesses: Set<String> = [
+        "com.apple.Siri",
+        "com.apple.Spotlight",
+        "com.apple.TextInputMenuAgent",
+        "com.apple.controlcenter",
+        "com.apple.systemuiserver",
+    ]
     private static let maximumChildren = 128
     private static let maximumTraversalDepth = 12
     private static let maximumTraversalNodes = 512
@@ -130,6 +137,92 @@ enum AccessibilityMenuBarResolver {
         }
     }
 
+    /// Enumerates live menu bar items and associates each frame with the app
+    /// that owns the Accessibility element. On macOS 26, WindowServer reports
+    /// many third-party status windows as ControlCenter-owned `Item-0` windows,
+    /// so the AX owner is the reliable source of the application identity.
+    static func runningItemDescriptors(
+        excludingBundleIdentifier excludedBundleIdentifier: String
+    ) -> [AccessibilityMenuBarItemDescriptor] {
+        let applications = NSWorkspace.shared.runningApplications.filter { application in
+            guard
+                let bundleIdentifier = application.bundleIdentifier,
+                bundleIdentifier != excludedBundleIdentifier
+            else {
+                return false
+            }
+            if inspectableAppleMenuExtraProcesses.contains(bundleIdentifier) {
+                return true
+            }
+            if bundleIdentifier.hasPrefix("com.apple.") {
+                return bundleIdentifier.localizedCaseInsensitiveContains("inputmethod")
+            }
+            return application.activationPolicy != .prohibited
+                || bundleIdentifier.localizedCaseInsensitiveContains("inputmethod")
+        }
+
+        var descriptors: [AccessibilityMenuBarItemDescriptor] = []
+        var seen = Set<String>()
+
+        for application in applications {
+            guard let bundleIdentifier = application.bundleIdentifier else { continue }
+            let applicationElement = AXUIElementCreateApplication(application.processIdentifier)
+            guard let root = menuExtrasRoot(of: applicationElement) else { continue }
+
+            for element in menuBarItems(from: root) {
+                guard
+                    let rawFrame = frame(of: element),
+                    rawFrame.width > 1,
+                    rawFrame.height > 1
+                else {
+                    continue
+                }
+                let normalizedFrame = CoordinateSpace.normalizedAccessibilityFrame(rawFrame)
+                guard isPlausibleMenuBarFrame(normalizedFrame) else { continue }
+
+                let accessibilityIdentifier = stringAttribute(
+                    kAXIdentifierAttribute as String,
+                    of: element
+                )
+                let stableIdentifier: String
+                if bundleIdentifier == controlCenterBundleIdentifier {
+                    guard
+                        let accessibilityIdentifier,
+                        accessibilityIdentifier.hasPrefix("com.apple.menuextra.")
+                    else {
+                        // Identifier-less ControlCenter elements are proxy
+                        // containers for third-party status items.
+                        continue
+                    }
+                    stableIdentifier = accessibilityIdentifier
+                } else {
+                    stableIdentifier = bundleIdentifier
+                }
+
+                let identity = [
+                    stableIdentifier,
+                    String(Int((normalizedFrame.midX * 2).rounded())),
+                    String(Int((normalizedFrame.midY * 2).rounded())),
+                ].joined(separator: ":")
+                guard seen.insert(identity).inserted else { continue }
+
+                let label = stableIdentifier.hasPrefix("com.apple.")
+                    ? stringAttribute(kAXDescriptionAttribute as String, of: element)
+                        ?? application.localizedName
+                    : nil
+                descriptors.append(
+                    AccessibilityMenuBarItemDescriptor(
+                        identifier: stableIdentifier,
+                        label: label,
+                        frame: normalizedFrame
+                    )
+                )
+            }
+        }
+
+        return descriptors
+    }
+
     static func frame(
         menuExtraIdentifier: String,
         preferredCenterX: CGFloat?
@@ -152,6 +245,14 @@ enum AccessibilityMenuBarResolver {
         return directChildren.isComplete
             ? directChildren.elements
             : collectMenuBarItems(from: root)
+    }
+
+    private static func isPlausibleMenuBarFrame(_ frame: CGRect) -> Bool {
+        CoordinateSpace.activeDisplayBounds().contains { display in
+            frame.midY >= display.minY - 1
+                && frame.midY <= display.minY + 64
+                && frame.width < 200
+        }
     }
 
     private static func menuExtrasRoot(of application: AXUIElement) -> AXUIElement? {

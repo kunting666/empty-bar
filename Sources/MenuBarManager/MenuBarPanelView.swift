@@ -254,24 +254,33 @@ private struct UnifiedMenuItemRow: View {
             }
             .frame(width: 48)
 
-            MenuBarGlyph(image: item.menuBarIcon)
-                .frame(width: 30)
+            Button {
+                model.setItemVisible(itemID: item.id, isVisible: !isVisible)
+            } label: {
+                HStack(spacing: 10) {
+                    MenuBarGlyph(image: item.menuBarIcon)
+                        .frame(width: 30)
 
-            Text(item.displayName)
-                .font(.system(size: 13, weight: .medium))
-                .lineLimit(1)
+                    Text(item.displayName)
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
 
-            Spacer()
+                    Spacer()
 
-            if !canChangeVisibility {
-                Text("系统固定")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            } else if item.isSystemMenuItem {
-                Text("系统")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    if !canChangeVisibility {
+                        Text("系统固定")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    } else if item.isSystemMenuItem {
+                        Text("系统")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .disabled(!canChangeVisibility)
         }
         .padding(.horizontal, 12)
         .frame(minHeight: 46)
