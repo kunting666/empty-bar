@@ -26,9 +26,16 @@ final class MenuBarInventoryService {
         let systemDescriptors = AccessibilityMenuBarResolver.itemDescriptors(
             bundleIdentifier: Self.controlCenterBundleIdentifier
         )
+        let controlCenterOwnerPIDs = Set(
+            NSRunningApplication.runningApplications(
+                withBundleIdentifier: Self.controlCenterBundleIdentifier
+            )
+            .map(\.processIdentifier)
+        )
         let matchedSystemDescriptors = Self.matchSystemMenuExtras(
             records: canonical,
-            descriptors: systemDescriptors
+            descriptors: systemDescriptors,
+            controlCenterOwnerPIDs: controlCenterOwnerPIDs
         )
         let canonicalSeparators = bridge
             .canonicalMenuBarTargets(bundleIdentifier: ownBundleIdentifier)?
@@ -95,7 +102,8 @@ final class MenuBarInventoryService {
 
     static func matchSystemMenuExtras(
         records: [WindowRecord],
-        descriptors: [AccessibilityMenuBarItemDescriptor]
+        descriptors: [AccessibilityMenuBarItemDescriptor],
+        controlCenterOwnerPIDs: Set<pid_t>
     ) -> [CGWindowID: AccessibilityMenuBarItemDescriptor] {
         guard !descriptors.isEmpty else { return [:] }
 
@@ -118,7 +126,9 @@ final class MenuBarInventoryService {
         let untitledRecords = records
             .filter { record in
                 let title = record.title ?? ""
-                return title.isEmpty && result[record.id] == nil
+                return title.isEmpty
+                    && controlCenterOwnerPIDs.contains(record.ownerPID)
+                    && result[record.id] == nil
             }
             .sorted { $0.frame.minX < $1.frame.minX }
         remainingDescriptors.sort { $0.frame.minX < $1.frame.minX }

@@ -29,6 +29,13 @@ jobs:
           TAG="v$VERSION"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
+            TAG_SHA=$(gh api \
+              "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" \
+              --jq '.object.sha')
+            if [[ "$TAG_SHA" != "$GITHUB_SHA" ]]; then
+              echo "Release $TAG already points to $TAG_SHA; version $VERSION must be bumped before publishing a new commit."
+              exit 0
+            fi
             gh release upload "$TAG" \
               dist/Empty-Bar-*-macOS-universal.zip \
               dist/SHA256SUMS.txt \

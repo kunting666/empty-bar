@@ -121,6 +121,7 @@ func runSelfTests() {
         WindowRecord(id: 21, ownerPID: 10, ownerName: "控制中心", title: nil, frame: CGRect(x: 1_202, y: 0, width: 38, height: 33), isOnScreen: true),
         WindowRecord(id: 22, ownerPID: 10, ownerName: "控制中心", title: nil, frame: CGRect(x: 1_321, y: 0, width: 42, height: 33), isOnScreen: true),
         WindowRecord(id: 23, ownerPID: 10, ownerName: "控制中心", title: nil, frame: CGRect(x: 1_363, y: 0, width: 151, height: 33), isOnScreen: true),
+        WindowRecord(id: 24, ownerPID: 11, ownerName: "Third Party", title: nil, frame: CGRect(x: 1_000, y: 0, width: 42, height: 33), isOnScreen: true),
     ]
     let systemDescriptors = [
         AccessibilityMenuBarItemDescriptor(identifier: "com.apple.menuextra.battery", label: "电池", frame: CGRect(x: 3_086, y: -530, width: 26, height: 22)),
@@ -130,12 +131,14 @@ func runSelfTests() {
     ]
     let matchedSystemDescriptors = MenuBarInventoryService.matchSystemMenuExtras(
         records: systemWindowRecords,
-        descriptors: systemDescriptors
+        descriptors: systemDescriptors,
+        controlCenterOwnerPIDs: [10]
     )
     precondition(matchedSystemDescriptors[20]?.identifier == "com.apple.menuextra.battery")
     precondition(matchedSystemDescriptors[21]?.identifier == "com.apple.menuextra.wifi")
     precondition(matchedSystemDescriptors[22]?.identifier == "com.apple.menuextra.controlcenter")
     precondition(matchedSystemDescriptors[23]?.identifier == "com.apple.menuextra.clock")
+    precondition(matchedSystemDescriptors[24] == nil)
     precondition(AppModel.canChangeVisibility(stableIdentifier: "com.apple.menuextra.wifi"))
     precondition(!AppModel.canChangeVisibility(stableIdentifier: "com.apple.menuextra.controlcenter"))
     precondition(AppModel.isMenuExtraIdentifier("com.apple.menuextra.wifi"))
@@ -178,7 +181,7 @@ func runSelfTests() {
     precondition(mainWindow.level == .normal)
     precondition(!mainWindow.collectionBehavior.contains(.canJoinAllSpaces))
     precondition(!mainWindow.collectionBehavior.contains(.fullScreenAuxiliary))
-    print("MenuBarManager self-tests passed (56/56)")
+    print("MenuBarManager self-tests passed (57/57)")
 }
 
 private func makeTestIconImage(color: NSColor?) -> CGImage {
