@@ -7,6 +7,19 @@ struct AccessibilityMenuBarItemDescriptor {
     let identifier: String
     let label: String?
     let frame: CGRect
+    let ownerPID: pid_t
+
+    init(
+        identifier: String,
+        label: String?,
+        frame: CGRect,
+        ownerPID: pid_t = 0
+    ) {
+        self.identifier = identifier
+        self.label = label
+        self.frame = frame
+        self.ownerPID = ownerPID
+    }
 }
 
 /// Resolves the live, interactive frame of a third-party menu bar item.
@@ -132,7 +145,8 @@ enum AccessibilityMenuBarResolver {
                     kAXDescriptionAttribute as String,
                     of: element
                 ),
-                frame: CoordinateSpace.normalizedAccessibilityFrame(frame)
+                frame: CoordinateSpace.normalizedAccessibilityFrame(frame),
+                ownerPID: application.processIdentifier
             )
         }
     }
@@ -178,7 +192,6 @@ enum AccessibilityMenuBarResolver {
                     continue
                 }
                 let normalizedFrame = CoordinateSpace.normalizedAccessibilityFrame(rawFrame)
-                guard isPlausibleMenuBarFrame(normalizedFrame) else { continue }
 
                 let accessibilityIdentifier = stringAttribute(
                     kAXIdentifierAttribute as String,
@@ -214,7 +227,8 @@ enum AccessibilityMenuBarResolver {
                     AccessibilityMenuBarItemDescriptor(
                         identifier: stableIdentifier,
                         label: label,
-                        frame: normalizedFrame
+                        frame: normalizedFrame,
+                        ownerPID: application.processIdentifier
                     )
                 )
             }
@@ -247,8 +261,11 @@ enum AccessibilityMenuBarResolver {
             : collectMenuBarItems(from: root)
     }
 
-    private static func isPlausibleMenuBarFrame(_ frame: CGRect) -> Bool {
-        CoordinateSpace.activeDisplayBounds().contains { display in
+    static func isPlausibleMenuBarFrame(
+        _ frame: CGRect,
+        displayBounds: [CGRect] = CoordinateSpace.activeDisplayBounds()
+    ) -> Bool {
+        displayBounds.contains { display in
             frame.midY >= display.minY - 1
                 && frame.midY <= display.minY + 64
                 && frame.width < 200

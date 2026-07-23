@@ -2,6 +2,33 @@
 
 All notable changes to Empty Bar are documented in this file.
 
+## [1.2.0] - 2026-07-24
+
+### Added
+
+- Preserve the existing menu bar layout when Empty Bar builds its first visibility baseline.
+- Default newly detected menu bar items to visible, then keep the user's later visibility choice across restarts.
+- Reconcile saved visibility choices automatically when applications recreate their menu bar items.
+- Scan the menu bar every five seconds in addition to launch and termination events.
+- List installed applications that do not currently expose a detectable menu bar item, with an explicit disabled state.
+- Search both detected menu bar items and other installed applications.
+
+### Changed
+
+- Make the checkbox represent the user's desired state and show a pending label while a temporarily parked icon waits to reappear.
+
+## [1.1.0] - 2026-07-24
+
+### Added
+
+- Detect third-party menu bar items temporarily parked outside the visible display bounds.
+- Refresh at multiple delays after applications launch or terminate.
+
+### Fixed
+
+- Recover menu bar entries for applications such as UU Remote and 幽冥豹 when macOS reports no WindowServer window.
+- Improve duplicate filtering and stable application naming.
+
 ## [1.0.0] - 2026-07-23
 
 ### Added

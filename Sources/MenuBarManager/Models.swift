@@ -107,6 +107,19 @@ struct ManagedMenuBarItem: Identifiable {
     }
 }
 
+struct InstalledApplication: Identifiable {
+    let id: String
+    let bundleIdentifier: String?
+    let displayName: String
+    let url: URL
+    let icon: NSImage?
+}
+
+struct VisibilityReconciliation: Equatable {
+    let itemID: String
+    let targetSection: MenuBarSection
+}
+
 enum SectionClassifier {
     static func classify(itemMidX: CGFloat, separators: SeparatorFrames) -> MenuBarSection {
         if itemMidX > separators.control.minX {

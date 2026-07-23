@@ -6,7 +6,7 @@ struct MenuBarPanelView: View {
     let openSettings: () -> Void
 
     private var orderedItems: [ManagedMenuBarItem] {
-        model.items.sorted { lhs, rhs in
+        model.menuBarItemsMatchingSearch.sorted { lhs, rhs in
             let leftVisible = model.isItemVisible(lhs)
             let rightVisible = model.isItemVisible(rhs)
             if leftVisible != rightVisible { return leftVisible && !rightVisible }
@@ -15,11 +15,15 @@ struct MenuBarPanelView: View {
     }
 
     private var visibleCount: Int {
-        orderedItems.filter(model.isItemVisible).count
+        model.items.filter(model.isItemVisible).count
     }
 
     private var hiddenCount: Int {
-        orderedItems.count - visibleCount
+        model.items.count - visibleCount
+    }
+
+    private var installedOnlyApplications: [InstalledApplication] {
+        model.installedApplicationsWithoutMenuBarItem
     }
 
     var body: some View {
@@ -103,11 +107,14 @@ struct MenuBarPanelView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("菜单栏布局")
                     .font(.system(size: 23, weight: .bold))
-                Text("勾选显示，取消勾选隐藏。列表会自动按状态排列。")
+                Text("新发现的菜单栏图标默认显示；取消勾选即可收纳。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            TextField("搜索应用", text: $model.searchText)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 190)
             Button {
                 model.refreshIncludingCollectedItems()
             } label: {
@@ -160,11 +167,15 @@ struct MenuBarPanelView: View {
 
             Divider()
 
-            if orderedItems.isEmpty {
+            if orderedItems.isEmpty && installedOnlyApplications.isEmpty {
                 VStack(spacing: 9) {
-                    Image(systemName: "menubar.rectangle")
+                    Image(systemName: model.searchText.isEmpty
+                        ? "menubar.rectangle"
+                        : "magnifyingglass")
                         .font(.title2)
-                    Text("暂未识别到菜单栏项目")
+                    Text(model.searchText.isEmpty
+                        ? "暂未识别到应用"
+                        : "没有找到匹配的应用")
                         .font(.callout)
                 }
                 .foregroundStyle(.tertiary)
@@ -174,8 +185,18 @@ struct MenuBarPanelView: View {
                     LazyVStack(spacing: 0) {
                         ForEach(orderedItems) { item in
                             UnifiedMenuItemRow(item: item, model: model)
-                            if item.id != orderedItems.last?.id {
-                                Divider().padding(.leading, 58)
+                            Divider().padding(.leading, 58)
+                        }
+
+                        if !installedOnlyApplications.isEmpty {
+                            InstalledApplicationsSectionHeader(
+                                count: installedOnlyApplications.count
+                            )
+                            ForEach(installedOnlyApplications) { application in
+                                InstalledApplicationRow(application: application)
+                                if application.id != installedOnlyApplications.last?.id {
+                                    Divider().padding(.leading, 58)
+                                }
                             }
                         }
                     }
@@ -200,7 +221,10 @@ struct MenuBarPanelView: View {
                     .lineLimit(1)
             } else {
                 Image(systemName: "checkmark.circle")
-                Text("已显示 \(visibleCount) 个，已隐藏 \(hiddenCount) 个")
+                Text(
+                    "菜单栏已显示 \(visibleCount) 个，已隐藏 \(hiddenCount) 个"
+                        + " · 其他应用 \(model.installedApplicationsWithoutMenuBarItem.count) 个"
+                )
                     .monospacedDigit()
             }
             Spacer()
@@ -271,6 +295,10 @@ private struct UnifiedMenuItemRow: View {
                         Text("系统固定")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
+                    } else if model.isVisibilityPending(item) {
+                        Text(item.windowID == 0 ? "等待图标出现" : "正在同步")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
                     } else if item.isSystemMenuItem {
                         Text("系统")
                             .font(.caption2)
@@ -296,6 +324,67 @@ private struct UnifiedMenuItemRow: View {
                 Text("此项目由 macOS 固定显示")
             }
         }
+    }
+}
+
+private struct InstalledApplicationsSectionHeader: View {
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("其他已安装应用")
+                .font(.caption.weight(.semibold))
+            Text("\(count)")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text("未检测到菜单栏图标")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 34)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.46))
+    }
+}
+
+private struct InstalledApplicationRow: View {
+    let application: InstalledApplication
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Toggle("", isOn: .constant(false))
+                .labelsHidden()
+                .toggleStyle(.checkbox)
+                .disabled(true)
+                .frame(width: 48)
+
+            Group {
+                if let icon = application.icon {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    Image(systemName: "app")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 22, height: 22)
+            .frame(width: 30)
+
+            Text(application.displayName)
+                .font(.system(size: 13, weight: .medium))
+                .lineLimit(1)
+
+            Spacer()
+
+            Text("未检测到菜单栏图标")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 46)
+        .help("打开应用后，如果它创建了菜单栏图标，Empty Bar 会自动识别")
     }
 }
 
