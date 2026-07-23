@@ -94,6 +94,41 @@ final class MenuBarInventoryService {
             )
         }
 
+        let parkedDescriptors = Self.parkedThirdPartyDescriptors(
+            descriptors: menuBarDescriptors,
+            matchedDescriptors: Array(matchedDescriptors.values),
+            existingStableIdentifiers: Set(results.map(\.stableIdentifier)),
+            displayBounds: CoordinateSpace.activeDisplayBounds()
+        )
+        for descriptor in parkedDescriptors {
+            let stableBase = descriptor.identifier
+            let occurrence = occurrences[stableBase, default: 0]
+            occurrences[stableBase] = occurrence + 1
+            let runningApplication = NSRunningApplication(
+                processIdentifier: descriptor.ownerPID
+            )
+            let metadata = applicationMetadata(
+                for: stableBase,
+                fallback: runningApplication?.localizedName,
+                runningApplication: runningApplication,
+                systemLabel: descriptor.label
+            )
+            results.append(
+                ManagedMenuBarItem(
+                    id: "\(stableBase)#\(occurrence)",
+                    stableIdentifier: stableBase,
+                    displayName: metadata.name,
+                    windowID: 0,
+                    ownerPID: descriptor.ownerPID,
+                    frame: descriptor.frame,
+                    isOnScreen: false,
+                    section: .hidden,
+                    fallbackIcon: metadata.icon,
+                    capturedIcon: nil
+                )
+            )
+        }
+
         return results.sorted { lhs, rhs in
             if lhs.section != rhs.section {
                 return sectionOrder(lhs.section) < sectionOrder(rhs.section)
@@ -191,6 +226,30 @@ final class MenuBarInventoryService {
         return result
     }
 
+    static func parkedThirdPartyDescriptors(
+        descriptors: [AccessibilityMenuBarItemDescriptor],
+        matchedDescriptors: [AccessibilityMenuBarItemDescriptor],
+        existingStableIdentifiers: Set<String>,
+        displayBounds: [CGRect]
+    ) -> [AccessibilityMenuBarItemDescriptor] {
+        let matchedKeys = Set(matchedDescriptors.map(descriptorIdentity))
+        var seenIdentifiers = existingStableIdentifiers
+
+        return descriptors
+            .filter { descriptor in
+                !descriptor.identifier.hasPrefix("com.apple.")
+                    && !AccessibilityMenuBarResolver.isPlausibleMenuBarFrame(
+                        descriptor.frame,
+                        displayBounds: displayBounds
+                    )
+                    && !matchedKeys.contains(descriptorIdentity(descriptor))
+            }
+            .sorted { $0.identifier < $1.identifier }
+            .filter { descriptor in
+                seenIdentifiers.insert(descriptor.identifier).inserted
+            }
+    }
+
     static func resolvedStableTitle(
         reportedTitle: String,
         runningBundleIdentifier: String?,
@@ -217,6 +276,17 @@ final class MenuBarInventoryService {
     ) -> CGFloat {
         abs(record.frame.midX - descriptor.frame.midX)
             + abs(record.frame.midY - descriptor.frame.midY)
+    }
+
+    private static func descriptorIdentity(
+        _ descriptor: AccessibilityMenuBarItemDescriptor
+    ) -> String {
+        [
+            descriptor.identifier,
+            String(descriptor.ownerPID),
+            String(Int((descriptor.frame.midX * 2).rounded())),
+            String(Int((descriptor.frame.midY * 2).rounded())),
+        ].joined(separator: ":")
     }
 
     private static func systemWidthScore(

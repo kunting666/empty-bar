@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsController: SettingsWindowController!
     private var statusBarController: StatusBarController!
     private var hotkeyManager: GlobalHotkeyManager!
+    private var workspaceObservers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         preferences = Preferences()
@@ -33,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         let eventRouter = MenuBarEventRouter(bridge: bridge)
         let captureService = IconCaptureService()
+        let applicationCatalog = InstalledApplicationCatalog()
 
         appModel = AppModel(
             preferences: preferences,
@@ -41,7 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             bridge: bridge,
             inventory: inventory,
             captureService: captureService,
-            eventRouter: eventRouter
+            eventRouter: eventRouter,
+            applicationCatalog: applicationCatalog
         )
         settingsController = SettingsWindowController(
             model: appModel,
@@ -61,6 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkeyManager = GlobalHotkeyManager { [weak self] in
             self?.appModel.toggleHiddenItems()
         }
+        observeRunningApplications()
+        appModel.startMenuBarMonitoring()
 
         appModel.refresh()
 
@@ -74,6 +79,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        let notificationCenter = NSWorkspace.shared.notificationCenter
+        workspaceObservers.forEach(notificationCenter.removeObserver)
+        workspaceObservers.removeAll()
         layoutController?.removeItems()
     }
 
@@ -89,5 +97,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panelController?.show()
         }
         return true
+    }
+
+    private func observeRunningApplications() {
+        let notificationCenter = NSWorkspace.shared.notificationCenter
+        let names: [Notification.Name] = [
+            NSWorkspace.didLaunchApplicationNotification,
+            NSWorkspace.didTerminateApplicationNotification,
+        ]
+        workspaceObservers = names.map { name in
+            notificationCenter.addObserver(
+                forName: name,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.appModel.runningApplicationsDidChange()
+                }
+            }
+        }
     }
 }

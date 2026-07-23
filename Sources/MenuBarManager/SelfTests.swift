@@ -178,6 +178,59 @@ func runSelfTests() {
     precondition(matchedApplicationDescriptors[31]?.identifier == "com.electron.lark.helper")
     precondition(matchedApplicationDescriptors[32]?.identifier == "com.runningwithcrayons.Alfred")
     precondition(matchedApplicationDescriptors[33] == nil)
+    let displayBounds = [CGRect(x: 0, y: 0, width: 1_512, height: 982)]
+    let parkedDescriptors = [
+        AccessibilityMenuBarItemDescriptor(
+            identifier: "com.prowess.tundor",
+            label: nil,
+            frame: CGRect(x: -1, y: 981, width: 36, height: 24),
+            ownerPID: 40
+        ),
+        AccessibilityMenuBarItemDescriptor(
+            identifier: "com.netease.uuremote",
+            label: nil,
+            frame: CGRect(x: -1, y: 981, width: 37, height: 24),
+            ownerPID: 41
+        ),
+        AccessibilityMenuBarItemDescriptor(
+            identifier: "com.apple.menuextra.wifi",
+            label: "Wi‑Fi",
+            frame: CGRect(x: -1, y: 981, width: 22, height: 24),
+            ownerPID: 42
+        ),
+    ]
+    precondition(AccessibilityMenuBarResolver.isPlausibleMenuBarFrame(
+        CGRect(x: 1_000, y: 4, width: 30, height: 24),
+        displayBounds: displayBounds
+    ))
+    precondition(!AccessibilityMenuBarResolver.isPlausibleMenuBarFrame(
+        parkedDescriptors[0].frame,
+        displayBounds: displayBounds
+    ))
+    let includedParkedDescriptors = MenuBarInventoryService.parkedThirdPartyDescriptors(
+        descriptors: parkedDescriptors,
+        matchedDescriptors: [],
+        existingStableIdentifiers: [],
+        displayBounds: displayBounds
+    )
+    precondition(Set(includedParkedDescriptors.map(\.identifier)) == [
+        "com.prowess.tundor",
+        "com.netease.uuremote",
+    ])
+    precondition(MenuBarInventoryService.parkedThirdPartyDescriptors(
+        descriptors: parkedDescriptors,
+        matchedDescriptors: [],
+        existingStableIdentifiers: ["com.prowess.tundor"],
+        displayBounds: displayBounds
+    ).map(\.identifier) == ["com.netease.uuremote"])
+    precondition(MenuBarInventoryService.parkedThirdPartyDescriptors(
+        descriptors: parkedDescriptors,
+        matchedDescriptors: [parkedDescriptors[1]],
+        existingStableIdentifiers: [],
+        displayBounds: displayBounds
+    ).map(\.identifier) == ["com.prowess.tundor"])
+    precondition(AppModel.applicationRefreshDelaysMilliseconds == [250, 1_000, 2_500])
+    precondition(AppModel.menuBarMonitoringIntervalSeconds == 5)
     precondition(MenuBarInventoryService.resolvedStableTitle(
         reportedTitle: "",
         runningBundleIdentifier: "com.apple.controlcenter",
@@ -224,6 +277,112 @@ func runSelfTests() {
         capturedIcon: capturedImage
     )
     precondition(systemItem.menuBarIcon === capturedImage)
+    let defaultsSuite = "EmptyBar.SelfTests.\(UUID().uuidString)"
+    let testDefaults = UserDefaults(suiteName: defaultsSuite)!
+    testDefaults.removePersistentDomain(forName: defaultsSuite)
+    let testPreferences = Preferences(defaults: testDefaults)
+    precondition(!testPreferences.didSeedMenuBarVisibility)
+    precondition(testPreferences.desiredVisibility(for: "com.example.visible") == nil)
+    precondition(testPreferences.seedMenuBarVisibilityIfNeeded([
+        "com.example.visible": true,
+        "com.example.hidden": false,
+    ]))
+    precondition(testPreferences.didSeedMenuBarVisibility)
+    precondition(testPreferences.desiredVisibility(for: "com.example.visible") == true)
+    precondition(testPreferences.desiredVisibility(for: "com.example.hidden") == false)
+    precondition(!testPreferences.seedMenuBarVisibilityIfNeeded([
+        "com.example.visible": false,
+    ]))
+    precondition(testPreferences.desiredVisibility(for: "com.example.visible") == true)
+    precondition(testPreferences.setDesiredVisibilityIfMissing(
+        true,
+        for: "com.example.new"
+    ))
+    precondition(!testPreferences.setDesiredVisibilityIfMissing(
+        false,
+        for: "com.example.new"
+    ))
+    testPreferences.setDesiredVisibility(false, for: "com.example.new")
+    precondition(testPreferences.desiredVisibility(for: "com.example.new") == false)
+    testDefaults.removePersistentDomain(forName: defaultsSuite)
+
+    let duplicateApplications = [
+        InstalledApplication(
+            id: "com.example.same",
+            bundleIdentifier: "com.example.same",
+            displayName: "First",
+            url: URL(fileURLWithPath: "/Applications/First.app"),
+            icon: nil
+        ),
+        InstalledApplication(
+            id: "com.example.same",
+            bundleIdentifier: "com.example.same",
+            displayName: "Duplicate",
+            url: URL(fileURLWithPath: "/Applications/Duplicate.app"),
+            icon: nil
+        ),
+        InstalledApplication(
+            id: "/Applications/NoBundle.app",
+            bundleIdentifier: nil,
+            displayName: "No Bundle",
+            url: URL(fileURLWithPath: "/Applications/NoBundle.app"),
+            icon: nil
+        ),
+    ]
+    let deduplicatedApplications = InstalledApplicationCatalog.deduplicated(
+        duplicateApplications
+    )
+    precondition(deduplicatedApplications.count == 2)
+    precondition(deduplicatedApplications.first?.displayName == "First")
+
+    let actuallyVisible = makeTestManagedItem(
+        stableIdentifier: "com.example.visible",
+        section: .visible
+    )
+    let actuallyHidden = makeTestManagedItem(
+        stableIdentifier: "com.example.hidden",
+        section: .hidden
+    )
+    let parkedHidden = makeTestManagedItem(
+        stableIdentifier: "com.example.parked",
+        windowID: 0,
+        section: .hidden
+    )
+    let fixedSystemItem = makeTestManagedItem(
+        stableIdentifier: "com.apple.menuextra.controlcenter",
+        section: .system
+    )
+    precondition(AppModel.nextVisibilityReconciliation(
+        items: [actuallyVisible],
+        desiredVisibility: ["com.example.visible": false]
+    ) == VisibilityReconciliation(
+        itemID: actuallyVisible.id,
+        targetSection: .hidden
+    ))
+    precondition(AppModel.nextVisibilityReconciliation(
+        items: [actuallyHidden],
+        desiredVisibility: ["com.example.hidden": true]
+    ) == VisibilityReconciliation(
+        itemID: actuallyHidden.id,
+        targetSection: .visible
+    ))
+    precondition(AppModel.nextVisibilityReconciliation(
+        items: [actuallyVisible],
+        desiredVisibility: ["com.example.visible": true]
+    ) == nil)
+    precondition(AppModel.nextVisibilityReconciliation(
+        items: [parkedHidden],
+        desiredVisibility: ["com.example.parked": true]
+    ) == nil)
+    precondition(AppModel.nextVisibilityReconciliation(
+        items: [fixedSystemItem],
+        desiredVisibility: ["com.apple.menuextra.controlcenter": false]
+    ) == nil)
+    precondition(AppModel.nextVisibilityReconciliation(
+        items: [actuallyVisible],
+        desiredVisibility: ["com.example.visible": false],
+        excludingItemIDs: [actuallyVisible.id]
+    ) == nil)
     precondition(ApplicationLifecyclePolicy.activationPolicy == .regular)
     precondition(ApplicationLifecyclePolicy.shouldRestoreMainWindow(hasVisibleWindows: false))
     precondition(!ApplicationLifecyclePolicy.shouldRestoreMainWindow(hasVisibleWindows: true))
@@ -232,7 +391,7 @@ func runSelfTests() {
     precondition(mainWindow.level == .normal)
     precondition(!mainWindow.collectionBehavior.contains(.canJoinAllSpaces))
     precondition(!mainWindow.collectionBehavior.contains(.fullScreenAuxiliary))
-    print("MenuBarManager self-tests passed (68/68)")
+    print("MenuBarManager self-tests passed (93/93)")
 }
 
 private func makeTestIconImage(color: NSColor?) -> CGImage {
@@ -258,18 +417,20 @@ private func makeTestIconImage(color: NSColor?) -> CGImage {
 
 private func makeTestManagedItem(
     stableIdentifier: String,
-    fallbackIcon: NSImage?,
-    capturedIcon: NSImage?
+    fallbackIcon: NSImage? = nil,
+    capturedIcon: NSImage? = nil,
+    windowID: CGWindowID = 1,
+    section: MenuBarSection = .visible
 ) -> ManagedMenuBarItem {
     ManagedMenuBarItem(
         id: stableIdentifier,
         stableIdentifier: stableIdentifier,
         displayName: stableIdentifier,
-        windowID: 1,
+        windowID: windowID,
         ownerPID: 1,
         frame: CGRect(x: 0, y: 0, width: 22, height: 22),
         isOnScreen: true,
-        section: .visible,
+        section: section,
         fallbackIcon: fallbackIcon,
         capturedIcon: capturedIcon
     )
