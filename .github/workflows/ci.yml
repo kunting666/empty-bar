@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  self-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run self-tests
+        run: swift run MenuBarManager --self-test
+      - name: Build release package
+        run: ./build-app.sh
+      - name: Verify Universal 2 archive
+        run: |
+          ditto -x -k dist/Empty-Bar-*-macOS-universal.zip "$RUNNER_TEMP/empty-bar"
+          lipo "$RUNNER_TEMP/empty-bar/Empty Bar.app/Contents/MacOS/MenuBarManager" -verify_arch arm64 x86_64

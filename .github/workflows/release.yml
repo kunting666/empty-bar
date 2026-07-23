@@ -1,0 +1,51 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: empty-bar-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run self-tests
+        run: swift run MenuBarManager --self-test
+      - name: Build Universal 2 package
+        run: ./build-app.sh
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
+          TAG="v$VERSION"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            TAG_SHA=$(gh api \
+              "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" \
+              --jq '.object.sha')
+            if [[ "$TAG_SHA" != "$GITHUB_SHA" ]]; then
+              echo "Release $TAG already points to $TAG_SHA; version $VERSION must be bumped before publishing a new commit."
+              exit 0
+            fi
+            gh release upload "$TAG" \
+              dist/Empty-Bar-*-macOS-universal.zip \
+              dist/SHA256SUMS.txt \
+              --clobber
+            gh release edit "$TAG" --title "Empty Bar $VERSION"
+          else
+            gh release create "$TAG" \
+              dist/Empty-Bar-*-macOS-universal.zip \
+              dist/SHA256SUMS.txt \
+              --target "$GITHUB_SHA" \
+              --title "Empty Bar $VERSION" \
+              --generate-notes
+          fi

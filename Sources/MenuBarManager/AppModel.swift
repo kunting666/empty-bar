@@ -269,21 +269,34 @@ final class AppModel: ObservableObject {
             ownerPID: item.ownerPID,
             frame: sourceFrame
         )
-        let posted = await eventRouter.move(
+        let targetedMovePosted = await eventRouter.moveUsingWindowIDs(
             source: source,
             to: section,
-            separators: targets.separatorFrames
+            targets: targets
         )
-        let moved: Bool
-        if posted {
+        var moved = false
+        if targetedMovePosted {
             moved = await waitForMove(
                 windowID: item.windowID,
                 stableIdentifier: item.stableIdentifier,
                 preferredCenterX: sourceFrame.midX,
                 to: section
             )
-        } else {
-            moved = false
+        }
+        if !moved {
+            let dragPosted = await eventRouter.move(
+                source: source,
+                to: section,
+                separators: targets.separatorFrames
+            )
+            if dragPosted {
+                moved = await waitForMove(
+                    windowID: item.windowID,
+                    stableIdentifier: item.stableIdentifier,
+                    preferredCenterX: sourceFrame.midX,
+                    to: section
+                )
+            }
         }
         statusMessage = moved ? nil : "未能移动 \(item.displayName)"
         if moved {

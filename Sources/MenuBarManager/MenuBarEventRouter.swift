@@ -2,6 +2,13 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 
+struct TargetedMenuBarMovePlan {
+    let sourceWindowID: CGWindowID
+    let destinationWindowID: CGWindowID
+    let targetPID: pid_t
+    let destinationPoint: CGPoint
+}
+
 @MainActor
 final class MenuBarEventRouter {
     private let bridge: WindowServerBridge
@@ -45,6 +52,27 @@ final class MenuBarEventRouter {
                 to: targetPoint,
                 restoreTo: originalCursor
             )
+        }.value
+    }
+
+    func moveUsingWindowIDs(
+        source: EventTarget,
+        to section: MenuBarSection,
+        targets: HostedMenuBarTargets
+    ) async -> Bool {
+        guard
+            AXIsProcessTrusted(),
+            let plan = Self.targetedMovePlan(
+                source: source,
+                section: section,
+                targets: targets
+            )
+        else {
+            return false
+        }
+
+        return await Task.detached(priority: .userInitiated) {
+            Self.performTargetedMove(plan)
         }.value
     }
 
@@ -92,6 +120,34 @@ final class MenuBarEventRouter {
             }
         }
         return false
+    }
+
+    static func targetedMovePlan(
+        source: EventTarget,
+        section: MenuBarSection,
+        targets: HostedMenuBarTargets
+    ) -> TargetedMenuBarMovePlan? {
+        let destination: WindowRecord
+        switch section {
+        case .visible:
+            destination = targets.control
+        case .hidden:
+            destination = targets.hidden
+        case .alwaysHidden:
+            destination = targets.alwaysHidden
+        case .system:
+            return nil
+        }
+
+        return TargetedMenuBarMovePlan(
+            sourceWindowID: source.windowID,
+            destinationWindowID: destination.id,
+            targetPID: source.ownerPID,
+            destinationPoint: CGPoint(
+                x: destination.frame.minX,
+                y: destination.frame.midY
+            )
+        )
     }
 
     static func moveTargetPoint(
@@ -203,6 +259,112 @@ final class MenuBarEventRouter {
             return false
         }
         return sourceDisplay.intersects(targetDisplay)
+    }
+
+    /// Reorders a status item without tracing a pointer path across the menu
+    /// bar. The targeted WindowServer event fields are adapted from SaneBar's
+    /// MIT-licensed cross-notch movement research.
+    private nonisolated static func performTargetedMove(
+        _ plan: TargetedMenuBarMovePlan
+    ) -> Bool {
+        guard
+            let source = CGEventSource(stateID: .hidSystemState),
+            let privateWindowIDField = CGEventField(rawValue: 0x33)
+        else {
+            return false
+        }
+
+        if let combinedSource = CGEventSource(stateID: .combinedSessionState) {
+            let permitAll: CGEventFilterMask = [
+                .permitLocalMouseEvents,
+                .permitLocalKeyboardEvents,
+                .permitSystemDefinedEvents,
+            ]
+            combinedSource.setLocalEventsFilterDuringSuppressionState(
+                permitAll,
+                state: .eventSuppressionStateRemoteMouseDrag
+            )
+            combinedSource.setLocalEventsFilterDuringSuppressionState(
+                permitAll,
+                state: .eventSuppressionStateSuppressionInterval
+            )
+            combinedSource.localEventsSuppressionInterval = 0
+        }
+
+        guard
+            let mouseDown = targetedMoveEvent(
+                type: .leftMouseDown,
+                location: CGPoint(x: 20_000, y: 20_000),
+                windowID: plan.sourceWindowID,
+                targetPID: plan.targetPID,
+                flags: .maskCommand,
+                source: source,
+                privateWindowIDField: privateWindowIDField
+            ),
+            let mouseUp = targetedMoveEvent(
+                type: .leftMouseUp,
+                location: plan.destinationPoint,
+                windowID: plan.destinationWindowID,
+                targetPID: plan.targetPID,
+                flags: [],
+                source: source,
+                privateWindowIDField: privateWindowIDField
+            )
+        else {
+            return false
+        }
+
+        mouseDown.post(tap: .cgSessionEventTap)
+        Thread.sleep(forTimeInterval: 0.08)
+        mouseUp.post(tap: .cgSessionEventTap)
+        Thread.sleep(forTimeInterval: 0.25)
+        return true
+    }
+
+    private nonisolated static func targetedMoveEvent(
+        type: CGEventType,
+        location: CGPoint,
+        windowID: CGWindowID,
+        targetPID: pid_t,
+        flags: CGEventFlags,
+        source: CGEventSource,
+        privateWindowIDField: CGEventField
+    ) -> CGEvent? {
+        guard let event = CGEvent(
+            mouseEventSource: source,
+            mouseType: type,
+            mouseCursorPosition: location,
+            mouseButton: .left
+        ) else {
+            return nil
+        }
+
+        let integerWindowID = Int64(windowID)
+        let eventUserData = Int64(
+            truncatingIfNeeded: Int(bitPattern: ObjectIdentifier(event))
+        )
+        event.flags = flags
+        event.setIntegerValueField(
+            .eventTargetUnixProcessID,
+            value: Int64(targetPID)
+        )
+        event.setIntegerValueField(
+            .eventSourceUserData,
+            value: eventUserData
+        )
+        event.setIntegerValueField(
+            .mouseEventWindowUnderMousePointer,
+            value: integerWindowID
+        )
+        event.setIntegerValueField(
+            .mouseEventWindowUnderMousePointerThatCanHandleThisEvent,
+            value: integerWindowID
+        )
+        event.setIntegerValueField(
+            privateWindowIDField,
+            value: integerWindowID
+        )
+        return event
     }
 
     // The human-like HID drag sequence and timing are adapted from SaneBar
