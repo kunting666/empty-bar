@@ -334,6 +334,31 @@ func runSelfTests() {
     )
     precondition(deduplicatedApplications.count == 2)
     precondition(deduplicatedApplications.first?.displayName == "First")
+    precondition(!duplicateApplications[0].isAppleSystemApplication)
+    let appleBundleApplication = InstalledApplication(
+        id: "com.apple.Notes",
+        bundleIdentifier: "com.apple.Notes",
+        displayName: "备忘录",
+        url: URL(fileURLWithPath: "/Applications/Notes.app"),
+        icon: nil
+    )
+    precondition(appleBundleApplication.isAppleSystemApplication)
+    let appleSystemPathApplication = InstalledApplication(
+        id: "/System/Applications/Calculator.app",
+        bundleIdentifier: nil,
+        displayName: "计算器",
+        url: URL(fileURLWithPath: "/System/Applications/Calculator.app"),
+        icon: nil
+    )
+    precondition(appleSystemPathApplication.isAppleSystemApplication)
+    let userApplicationWithoutBundle = InstalledApplication(
+        id: "/Users/test/Applications/Utility.app",
+        bundleIdentifier: nil,
+        displayName: "Utility",
+        url: URL(fileURLWithPath: "/Users/test/Applications/Utility.app"),
+        icon: nil
+    )
+    precondition(!userApplicationWithoutBundle.isAppleSystemApplication)
 
     let actuallyVisible = makeTestManagedItem(
         stableIdentifier: "com.example.visible",
@@ -391,7 +416,12 @@ func runSelfTests() {
     precondition(mainWindow.level == .normal)
     precondition(!mainWindow.collectionBehavior.contains(.canJoinAllSpaces))
     precondition(!mainWindow.collectionBehavior.contains(.fullScreenAuxiliary))
-    print("MenuBarManager self-tests passed (93/93)")
+    let focusView = NSView(frame: .zero)
+    mainWindow.contentView = focusView
+    precondition(mainWindow.makeFirstResponder(focusView))
+    PanelController.clearInitialFocus(in: mainWindow)
+    precondition(mainWindow.firstResponder !== focusView)
+    print("MenuBarManager self-tests passed (99/99)")
 }
 
 private func makeTestIconImage(color: NSColor?) -> CGImage {

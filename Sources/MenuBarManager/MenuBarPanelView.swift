@@ -4,6 +4,9 @@ import SwiftUI
 struct MenuBarPanelView: View {
     @ObservedObject var model: AppModel
     let openSettings: () -> Void
+    @State private var selectedPage: PanelPage = .menuBar
+    @State private var showsAppleApplications = false
+    @FocusState private var isSearchFieldFocused: Bool
 
     private var orderedItems: [ManagedMenuBarItem] {
         model.menuBarItemsMatchingSearch.sorted { lhs, rhs in
@@ -24,6 +27,22 @@ struct MenuBarPanelView: View {
 
     private var installedOnlyApplications: [InstalledApplication] {
         model.installedApplicationsWithoutMenuBarItem
+    }
+
+    private var thirdPartyInstalledApplications: [InstalledApplication] {
+        installedOnlyApplications
+            .filter { !$0.isAppleSystemApplication }
+            .sorted {
+                $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+            }
+    }
+
+    private var appleInstalledApplications: [InstalledApplication] {
+        installedOnlyApplications
+            .filter(\.isAppleSystemApplication)
+            .sorted {
+                $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+            }
     }
 
     var body: some View {
@@ -60,10 +79,19 @@ struct MenuBarPanelView: View {
 
             VStack(spacing: 4) {
                 SidebarRow(
-                    title: "菜单栏布局",
+                    title: "菜单栏应用",
                     systemImage: "menubar.rectangle",
-                    isSelected: true
-                ) {}
+                    isSelected: selectedPage == .menuBar
+                ) {
+                    selectPage(.menuBar)
+                }
+                SidebarRow(
+                    title: "其他应用",
+                    systemImage: "square.grid.2x2",
+                    isSelected: selectedPage == .installedApplications
+                ) {
+                    selectPage(.installedApplications)
+                }
                 SidebarRow(
                     title: "通用设置",
                     systemImage: "gearshape",
@@ -93,42 +121,51 @@ struct MenuBarPanelView: View {
     private var mainContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             pageHeader
-            permissionBanner
-            itemList
-            footer
+            if selectedPage == .menuBar {
+                permissionBanner
+                menuBarItemList
+                menuBarFooter
+            } else {
+                installedApplicationsList
+                installedApplicationsFooter
+            }
         }
         .padding(.top, 28)
         .padding(.horizontal, 28)
         .padding(.bottom, 18)
+        .onAppear(perform: clearSearchFocus)
     }
 
     private var pageHeader: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("菜单栏布局")
+                Text(selectedPage.title)
                     .font(.system(size: 23, weight: .bold))
-                Text("新发现的菜单栏图标默认显示；取消勾选即可收纳。")
+                Text(selectedPage.subtitle)
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            TextField("搜索应用", text: $model.searchText)
+            TextField(selectedPage.searchPlaceholder, text: $model.searchText)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 190)
-            Button {
-                model.refreshIncludingCollectedItems()
-            } label: {
-                if model.isRefreshing {
-                    ProgressView()
-                        .controlSize(.small)
-                        .frame(width: 16, height: 16)
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .frame(width: 16, height: 16)
+                .focused($isSearchFieldFocused)
+            if selectedPage == .menuBar {
+                Button {
+                    model.refreshIncludingCollectedItems()
+                } label: {
+                    if model.isRefreshing {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(width: 16, height: 16)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .frame(width: 16, height: 16)
+                    }
                 }
+                .buttonStyle(.bordered)
+                .help("重新扫描菜单栏项目")
             }
-            .buttonStyle(.bordered)
-            .help("重新扫描菜单栏项目")
         }
     }
 
@@ -138,7 +175,7 @@ struct MenuBarPanelView: View {
             HStack(spacing: 9) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
-                Text("完成权限设置后才能修改菜单栏布局")
+                Text("完成权限设置后才能管理菜单栏应用")
                     .font(.subheadline)
                 Spacer()
                 Button("处理", action: openSettings)
@@ -149,7 +186,7 @@ struct MenuBarPanelView: View {
         }
     }
 
-    private var itemList: some View {
+    private var menuBarItemList: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Text("显示")
@@ -167,7 +204,7 @@ struct MenuBarPanelView: View {
 
             Divider()
 
-            if orderedItems.isEmpty && installedOnlyApplications.isEmpty {
+            if orderedItems.isEmpty {
                 VStack(spacing: 9) {
                     Image(systemName: model.searchText.isEmpty
                         ? "menubar.rectangle"
@@ -187,15 +224,77 @@ struct MenuBarPanelView: View {
                             UnifiedMenuItemRow(item: item, model: model)
                             Divider().padding(.leading, 58)
                         }
+                    }
+                }
+                .scrollIndicators(.visible)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color.primary.opacity(0.10), lineWidth: 1)
+        }
+    }
 
-                        if !installedOnlyApplications.isEmpty {
-                            InstalledApplicationsSectionHeader(
-                                count: installedOnlyApplications.count
-                            )
-                            ForEach(installedOnlyApplications) { application in
-                                InstalledApplicationRow(application: application)
-                                if application.id != installedOnlyApplications.last?.id {
-                                    Divider().padding(.leading, 58)
+    private var installedApplicationsList: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text("图标")
+                    .frame(width: 30, alignment: .center)
+                Text("名称")
+                Spacer()
+                Text("状态")
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .frame(height: 38)
+            .background(Color(nsColor: .controlBackgroundColor).opacity(0.56))
+
+            Divider()
+
+            if installedOnlyApplications.isEmpty {
+                VStack(spacing: 9) {
+                    Image(systemName: model.searchText.isEmpty
+                        ? "square.grid.2x2"
+                        : "magnifyingglass")
+                        .font(.title2)
+                    Text(model.searchText.isEmpty
+                        ? "没有其他已安装应用"
+                        : "没有找到匹配的应用")
+                        .font(.callout)
+                }
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        InstalledApplicationsSectionHeader(
+                            title: "第三方应用",
+                            count: thirdPartyInstalledApplications.count
+                        )
+                        ForEach(thirdPartyInstalledApplications) { application in
+                            InstalledApplicationRow(application: application)
+                            Divider().padding(.leading, 52)
+                        }
+
+                        if !appleInstalledApplications.isEmpty {
+                            AppleApplicationsDisclosureRow(
+                                count: appleInstalledApplications.count,
+                                isExpanded: showsAppleApplications
+                                    || !model.searchText.isEmpty
+                            ) {
+                                showsAppleApplications.toggle()
+                            }
+
+                            if showsAppleApplications || !model.searchText.isEmpty {
+                                ForEach(appleInstalledApplications) { application in
+                                    InstalledApplicationRow(application: application)
+                                    if application.id != appleInstalledApplications.last?.id {
+                                        Divider().padding(.leading, 52)
+                                    }
                                 }
                             }
                         }
@@ -213,7 +312,7 @@ struct MenuBarPanelView: View {
         }
     }
 
-    private var footer: some View {
+    private var menuBarFooter: some View {
         HStack(spacing: 6) {
             if let message = model.statusMessage {
                 Image(systemName: "exclamationmark.triangle")
@@ -223,7 +322,6 @@ struct MenuBarPanelView: View {
                 Image(systemName: "checkmark.circle")
                 Text(
                     "菜单栏已显示 \(visibleCount) 个，已隐藏 \(hiddenCount) 个"
-                        + " · 其他应用 \(model.installedApplicationsWithoutMenuBarItem.count) 个"
                 )
                     .monospacedDigit()
             }
@@ -232,6 +330,38 @@ struct MenuBarPanelView: View {
         }
         .font(.caption)
         .foregroundStyle(model.statusMessage == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange))
+    }
+
+    private var installedApplicationsFooter: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "info.circle")
+            Text(
+                "第三方应用 \(thirdPartyInstalledApplications.count) 个"
+                    + " · Apple 系统应用 \(appleInstalledApplications.count) 个"
+            )
+            .monospacedDigit()
+            Spacer()
+            Text("打开应用后，菜单栏图标会自动进入“菜单栏应用”")
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+
+    private func selectPage(_ page: PanelPage) {
+        guard selectedPage != page else {
+            clearSearchFocus()
+            return
+        }
+        selectedPage = page
+        model.searchText = ""
+        clearSearchFocus()
+    }
+
+    private func clearSearchFocus() {
+        isSearchFieldFocused = false
+        DispatchQueue.main.async {
+            NSApp.keyWindow?.makeFirstResponder(nil)
+        }
     }
 
     private func toast(message: String) -> some View {
@@ -245,6 +375,34 @@ struct MenuBarPanelView: View {
         .padding(.vertical, 9)
         .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .shadow(color: .black.opacity(0.16), radius: 14, y: 6)
+    }
+}
+
+private enum PanelPage {
+    case menuBar
+    case installedApplications
+
+    var title: String {
+        switch self {
+        case .menuBar: "菜单栏应用"
+        case .installedApplications: "其他应用"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .menuBar:
+            "只显示当前检测到的菜单栏图标；取消勾选即可收纳。"
+        case .installedApplications:
+            "这里列出尚未检测到菜单栏图标的应用，Apple 系统应用默认收起。"
+        }
+    }
+
+    var searchPlaceholder: String {
+        switch self {
+        case .menuBar: "搜索菜单栏应用"
+        case .installedApplications: "搜索应用"
+        }
     }
 }
 
@@ -328,22 +486,50 @@ private struct UnifiedMenuItemRow: View {
 }
 
 private struct InstalledApplicationsSectionHeader: View {
+    let title: String
     let count: Int
 
     var body: some View {
         HStack(spacing: 8) {
-            Text("其他已安装应用")
+            Text(title)
                 .font(.caption.weight(.semibold))
             Text("\(count)")
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
             Spacer()
-            Text("未检测到菜单栏图标")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 12)
         .frame(height: 34)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.46))
+    }
+}
+
+private struct AppleApplicationsDisclosureRow: View {
+    let count: Int
+    let isExpanded: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .frame(width: 12)
+                Text("Apple 系统应用")
+                    .font(.caption.weight(.semibold))
+                Text("\(count)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(isExpanded ? "收起" : "默认隐藏")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
+        .frame(height: 36)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.46))
     }
 }
@@ -353,12 +539,6 @@ private struct InstalledApplicationRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Toggle("", isOn: .constant(false))
-                .labelsHidden()
-                .toggleStyle(.checkbox)
-                .disabled(true)
-                .frame(width: 48)
-
             Group {
                 if let icon = application.icon {
                     Image(nsImage: icon)

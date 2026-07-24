@@ -2,6 +2,24 @@
 
 All notable changes to Empty Bar are documented in this file.
 
+## [1.3.0] - 2026-07-24
+
+### Changed
+
+- Keep the menu bar layout focused on currently detected menu bar items.
+- Move the full installed-application catalog into a concise “其他应用” sidebar page.
+- Rename the primary sidebar page to “菜单栏应用” so the two application groups are named consistently.
+- Sort third-party applications first and keep Apple system applications collapsed at the bottom by default.
+
+### Fixed
+
+- Prevent the search field from taking keyboard focus whenever the main window opens.
+
+### Known limitations
+
+- A menu bar item that cannot be moved may retry during later automatic scans and remain in a syncing state.
+- Applications that own their menu bar icon through a separate helper process, such as Feishu/Lark, may appear once as a menu bar helper and once as the installed main application.
+
 ## [1.2.0] - 2026-07-24
 
 ### Added

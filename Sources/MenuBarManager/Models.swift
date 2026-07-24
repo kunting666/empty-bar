@@ -113,6 +113,15 @@ struct InstalledApplication: Identifiable {
     let displayName: String
     let url: URL
     let icon: NSImage?
+
+    var isAppleSystemApplication: Bool {
+        if bundleIdentifier?.hasPrefix("com.apple.") == true {
+            return true
+        }
+        let path = url.standardizedFileURL.path
+        return path.hasPrefix("/System/Applications/")
+            || path.hasPrefix("/System/Library/CoreServices/")
+    }
 }
 
 struct VisibilityReconciliation: Equatable {
