@@ -41,10 +41,19 @@ final class PanelController {
         positionPanel()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        Self.clearInitialFocus(in: window)
+        DispatchQueue.main.async { [weak window] in
+            guard let window else { return }
+            Self.clearInitialFocus(in: window)
+        }
     }
 
     func close() {
         window.orderOut(nil)
+    }
+
+    static func clearInitialFocus(in window: NSWindow) {
+        window.makeFirstResponder(nil)
     }
 
     private func positionPanel() {

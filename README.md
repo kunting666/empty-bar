@@ -13,7 +13,9 @@
 ## 功能
 
 - 一列展示当前真实存在的菜单栏项目。
-- 同时列出其他已安装应用，并明确标注“未检测到菜单栏图标”。
+- 在“其他应用”独立页面列出未检测到菜单栏图标的软件。
+- 其他应用优先展示第三方软件，Apple 系统应用默认折叠在列表底部。
+- 侧栏以“菜单栏应用 / 其他应用”区分当前菜单栏项目和其余应用。
 - 勾选的项目显示在上方，取消勾选的项目自动排到下方。
 - 新发现的菜单栏图标默认显示；用户的显示或收纳选择会持久保存。
 - 每 5 秒自动扫描菜单栏，并在应用启动或退出后追加扫描。
@@ -31,7 +33,7 @@
 
 ## 下载与安装
 
-1. 前往 [Releases](../../releases/latest) 下载 `Empty-Bar-1.2.0-macOS-universal.zip`。
+1. 前往 [Releases](../../releases/latest) 下载 `Empty-Bar-1.3.0-macOS-universal.zip`。
 2. 解压后，将 `Empty Bar.app` 拖入“应用程序”文件夹。
 3. 第一次启动时，右键点击 `Empty Bar.app`，选择“打开”，再确认“打开”。
 4. 如果仍被系统阻止，打开“系统设置 → 隐私与安全性”，滚动到“安全性”，点击 Empty Bar 后面的“仍要打开”，再确认“打开”。
@@ -67,7 +69,7 @@ cd empty-bar
 
 输出：
 
-- `dist/Empty-Bar-1.2.0-macOS-universal.zip`
+- `dist/Empty-Bar-1.3.0-macOS-universal.zip`
 - `dist/SHA256SUMS.txt`
 
 默认构建 Apple Silicon + Intel 通用二进制，并使用 ad-hoc 签名。正式签名时传入：
@@ -84,7 +86,7 @@ APPLE_NOTARY_PROFILE="notary-profile" \
 swift run MenuBarManager --self-test
 ```
 
-当前内建纯逻辑测试覆盖菜单栏分区、图标移动目标、系统项目识别、图标处理、显示偏好持久化、自动恢复、应用目录去重和窗口生命周期，共 93 项。
+当前内建纯逻辑测试覆盖菜单栏分区、图标移动目标、系统项目识别、图标处理、显示偏好持久化、自动恢复、应用目录去重、Apple 应用分组和窗口焦点生命周期，共 99 项。
 
 ## 隐私
 
